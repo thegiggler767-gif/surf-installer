@@ -19,7 +19,7 @@ if ! git config user.email >/dev/null; then
   USER_ID="$(gh api user --jq .id)"
   git config user.email "$USER_ID+$OWNER@users.noreply.github.com"
 fi
-git add surf_installer.py build.sh README.md README.txt .gitignore .github tests publish-public.sh
+git add surf_installer.py build.sh README.md README.txt .gitignore .github test_downloads.py publish-public.sh
 git commit -m 'Add Surf Installer with themes and official quick downloads'
 gh repo create "$OWNER/$REPO" --public --source=. --remote=origin --push \
   --description 'Plain Tk macOS installer with colour themes and official quick downloads'

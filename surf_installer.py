@@ -2,11 +2,6 @@
 """surf_installer.py - install DMGs into ~/Applications with no admin rights."""
 
 import os
-import json
-import platform
-import urllib.request
-import urllib.parse
-import webbrowser
 import plistlib
 import queue
 import re
@@ -65,69 +60,18 @@ class RoundedPanel(tk.Frame):
                 smooth=True, splinesteps=24, fill=surface, outline=surface)
         self._surface.bind("<Configure>", draw)
 
-class ReadableButton(tk.Canvas):
-    """Draw buttons ourselves so macOS cannot substitute low-contrast native fills."""
-    def __init__(self, parent, **kwargs):
-        self.options = dict(text="", command=None, state="normal", bg="#24334b",
-                            fg="#ffffff", font=("Helvetica", 12, "bold"), padx=14, pady=10)
-        self.options.update(kwargs)
-        self.hover = False
-        font = tkfont.Font(font=self.options["font"])
-        width = font.measure(self.options["text"]) + 2 * self.options["padx"] + 10
-        height = font.metrics("linespace") + 2 * self.options["pady"] + 6
-        super().__init__(parent, width=width, height=height, bd=0,
-                         highlightthickness=2, highlightbackground=self.options["bg"],
-                         highlightcolor="#80b9ff", takefocus=True, cursor="hand2",
-                         bg=parent.cget("bg"))
-        self.bind("<Configure>", lambda e: self.redraw())
-        self.bind("<Enter>", lambda e: self.set_hover(True))
-        self.bind("<Leave>", lambda e: self.set_hover(False))
-        self.bind("<ButtonRelease-1>", lambda e: self.invoke()
-                  if 0 <= e.x < self.winfo_width() and 0 <= e.y < self.winfo_height() else None)
-        self.bind("<space>", lambda e: self.invoke())
-        self.bind("<Return>", lambda e: self.invoke())
-        self.redraw()
-
-    def set_hover(self, value):
-        self.hover = value
-        self.redraw()
-
-    def invoke(self):
-        if self.options["state"] != "disabled" and self.options["command"]:
-            self.focus_set()
-            self.options["command"]()
-
-    def configure(self, cnf=None, **kwargs):
-        if not hasattr(self, "options"):
-            return super().configure(cnf, **kwargs)
-        if isinstance(cnf, dict):
-            kwargs.update(cnf)
-        self.options.update(kwargs)
-        self.redraw()
-
-    config = configure
-
-    def cget(self, key):
-        aliases = {"background": "bg", "foreground": "fg"}
-        key = aliases.get(key, key)
-        if hasattr(self, "options") and key in self.options:
-            return self.options[key]
-        return super().cget(key)
-
-    def redraw(self):
-        self.delete("all")
-        o = self.options
-        disabled = o["state"] == "disabled"
-        fill = "#263346" if disabled else ("#345bb5" if self.hover else o["bg"])
-        text = "#b1bdd0" if disabled else ("#ffffff" if self.hover else o["fg"])
-        w = max(int(super().cget("width")), self.winfo_width()-4)
-        h = max(int(super().cget("height")), self.winfo_height()-4)
-        r = 10
-        self.create_polygon(r,0,w-r,0,w,0,w,r,w,h-r,w,h,w-r,h,r,h,0,h,0,h-r,0,r,0,0,
-                            smooth=True, fill=fill, outline=fill)
-        self.create_text(w/2,h/2,text=o["text"],fill=text,font=o["font"])
-
-tk.Button = ReadableButton
+_button_init = tk.Button.__init__
+def _styled_button(self, *args, **kwargs):
+    kwargs.update(cursor="hand2", highlightthickness=0, pady=kwargs.get("pady", 7))
+    _button_init(self, *args, **kwargs)
+    base = self.cget("background")
+    def enter(_event):
+        if str(self.cget("state")) != "disabled":
+            self.configure(background="#456bce", foreground="white")
+    original_fg = self.cget("foreground")
+    self.bind("<Enter>", enter)
+    self.bind("<Leave>", lambda _event: self.configure(background=base, foreground=original_fg))
+tk.Button.__init__ = _styled_button
 
 HOME = os.path.expanduser("~")
 DEST = os.path.join(HOME, "Applications")
@@ -300,13 +244,6 @@ class Installer(tk.Tk):
         self.geometry("960x780")
         self.minsize(820, 680)
         self.dark = "Dark" in run(["defaults", "read", "-g", "AppleInterfaceStyle"], timeout=20).stdout
-        try:
-            with open(os.path.join(SUPPORT, "settings.json")) as fh:
-                self.theme_name = json.load(fh).get("theme", "System")
-        except (OSError, ValueError):
-            self.theme_name = "System"
-        if self.theme_name not in ("System", "Ocean", "Purple", "Forest", "Light"):
-            self.theme_name = "System"
         self.pal = self.colours()
         self.q = queue.Queue()
         self.rows = []
@@ -318,20 +255,14 @@ class Installer(tk.Tk):
         self.f_h1 = (FAM, 28, "bold")
         self.f_h2 = (FAM, 13, "bold")
         self.f_body = (FAM, 12)
-        self.f_small = (FAM, 12, "bold")
+        self.f_small = (FAM, 11)
         self.f_mono = (MONO, 11)
         self.build()
         self.after(70, self.drain)
         self.after(120, self.first_show)
 
     def colours(self):
-        if self.theme_name in ("Ocean", "Purple", "Forest"):
-            accent = {"Ocean": "#245cc2", "Purple": "#7744bd", "Forest": "#187049"}[self.theme_name]
-            bg = {"Ocean": "#101b2a", "Purple": "#1c1429", "Forest": "#101f19"}[self.theme_name]
-            return dict(bg=bg, panel="#243047", text="#ffffff", dim="#c1cde0",
-                        entry="#182337", line="#526580", accent=accent,
-                        ok="#80e0a3", warn="#ffda80", err="#ffa6a0")
-        if self.theme_name != "Light" and self.dark:
+        if self.dark:
             return dict(bg="#10151f", panel="#1b2433", text="#f0f5ff", dim="#9eafc9",
                         entry="#151d2b", line="#314057", accent="#527df3", ok="#4cc06a",
                         warn="#e0a83c", err="#e8635a")
@@ -342,15 +273,6 @@ class Installer(tk.Tk):
     def build(self):
         p = self.pal
         self.configure(bg=p["bg"])
-        theme_row = tk.Frame(self, bg=p["bg"])
-        theme_row.pack(fill="x", padx=28, pady=(16, 0))
-        tk.Label(theme_row, text="Colour theme", fg=p["text"], bg=p["bg"], font=self.f_body).pack(side="left")
-        self.theme_var = tk.StringVar(value=self.theme_name)
-        self.theme_menu = tk.OptionMenu(theme_row, self.theme_var,
-            "System", "Ocean", "Purple", "Forest", "Light", command=self.change_theme)
-        self.theme_menu.configure(font=self.f_body, bg=p["panel"], fg=p["text"],
-                                  highlightthickness=0)
-        self.theme_menu.pack(side="left", padx=10)
         head = tk.Frame(self, bg=p["bg"])
         head.pack(fill="x", padx=28, pady=(28, 12))
         tk.Label(head, text="Surf Installer", font=self.f_h1, fg=p["text"], bg=p["bg"]).pack(anchor="w")
@@ -373,16 +295,6 @@ class Installer(tk.Tk):
                                   command=self.get_roblox, bg=p["panel"], fg=p["text"],
                                   relief="solid", bd=1, padx=10)
         self.b_roblox.pack(side="left", padx=6)
-        quick = tk.Frame(self, bg=p["bg"])
-        quick.pack(fill="x", padx=28, pady=(10, 0))
-        self.quick_buttons = []
-        for label, callback in (("Get Discord", lambda: self.quick_download("Discord")),
-                                ("Get Prism Launcher", lambda: self.quick_download("Prism Launcher")),
-                                ("Open Netflix", lambda: webbrowser.open("https://www.netflix.com/"))):
-            button = tk.Button(quick, text=label, command=callback, font=self.f_body,
-                               bg=p["accent"], fg="#ffffff")
-            button.pack(side="left", padx=(0, 8))
-            self.quick_buttons.append(button)
         self.auto = tk.BooleanVar(value=False)
         tk.Checkbutton(acts, text="Install after inspection", variable=self.auto, font=self.f_small,
                        fg=p["text"], bg=p["bg"], selectcolor=p["panel"],
@@ -429,109 +341,6 @@ class Installer(tk.Tk):
             tk.Button(foot, text=text, font=self.f_small, command=cmd, bg=p["panel"],
                       fg=p["text"], relief="solid", bd=1, padx=8).pack(side="left", padx=(0, 6))
         tk.Label(foot, text=DEST, font=self.f_small, fg=p["dim"], bg=p["bg"]).pack(side="right")
-
-    def change_theme(self, choice):
-        if self.busy:
-            self.theme_var.set(self.theme_name)
-            return
-        path = self.path.get()
-        records = []
-        for original in self.rows:
-            rec = dict(original)
-            rec["selected"] = original["var"].get()
-            rec["var"] = None
-            records.append(rec)
-        log = self.log.get("1.0", "end-1c")
-        self.theme_name = choice
-        self.pal = self.colours()
-        for child in self.winfo_children():
-            child.destroy()
-        self.rows = []
-        self.build()
-        self.path.insert(0, path)
-        if records:
-            self.render(records)
-        if log:
-            self.write(log)
-        try:
-            os.makedirs(SUPPORT, exist_ok=True)
-            with open(os.path.join(SUPPORT, "settings.json"), "w") as fh:
-                json.dump({"theme": choice}, fh)
-        except OSError as exc:
-            self.write("Could not save theme: %s" % exc, "warn")
-
-    def quick_download(self, name):
-        self.worker(lambda: self._quick_download(name))
-
-    def download_file(self, url, destination):
-        request = urllib.request.Request(url, headers={"User-Agent": "SurfInstaller/2.0"})
-        with urllib.request.urlopen(request, timeout=45) as response, open(destination, "wb") as output:
-            if urllib.parse.urlparse(response.geturl()).scheme != "https":
-                raise RuntimeError("Download redirected away from HTTPS")
-            total = int(response.headers.get("Content-Length", 0))
-            count = 0
-            while True:
-                if self.cancelled:
-                    raise RuntimeError("Download cancelled")
-                chunk = response.read(256 * 1024)
-                if not chunk:
-                    break
-                output.write(chunk)
-                count += len(chunk)
-                if total:
-                    self.send("progress", count / total)
-                self.send("status", "Downloading: %.1f MB" % (count / 1e6))
-            if total and count != total:
-                raise RuntimeError("Incomplete download; try again")
-
-    def _quick_download(self, name):
-        work = tempfile.mkdtemp(prefix="surf-download-")
-        mount = None
-        try:
-            self.post("Fetching %s from its official publisher" % name)
-            if name == "Discord":
-                arch = "arm64" if platform.machine() == "arm64" else "x64"
-                url = "https://discord.com/api/downloads/distributions/app/installers/latest?arch=%s&channel=stable&platform=osx" % arch
-                archive = os.path.join(work, "Discord.dmg")
-                self.download_file(url, archive)
-                mount = attach(archive)
-                source = os.path.join(mount, "Discord.app")
-            elif name == "Prism Launcher":
-                request = urllib.request.Request(
-                    "https://api.github.com/repos/PrismLauncher/PrismLauncher/releases/latest",
-                    headers={"User-Agent": "SurfInstaller/2.0", "Accept": "application/vnd.github+json"})
-                with urllib.request.urlopen(request, timeout=30) as response:
-                    release = json.load(response)
-                assets = [a for a in release["assets"]
-                          if re.fullmatch(r"PrismLauncher-macOS-[0-9.]+\.zip", a["name"])]
-                if len(assets) != 1:
-                    raise RuntimeError("Cannot identify current macOS release. Visit prismlauncher.org/download/macOS/")
-                url = assets[0]["browser_download_url"]
-                if not url.startswith("https://github.com/PrismLauncher/PrismLauncher/releases/download/"):
-                    raise RuntimeError("Unexpected release download location")
-                archive = os.path.join(work, "PrismLauncher.zip")
-                self.download_file(url, archive)
-                out = os.path.join(work, "unpacked")
-                result = run(["ditto", "-x", "-k", archive, out])
-                if result.returncode:
-                    raise RuntimeError(result.stderr or "Archive extraction failed")
-                source = os.path.join(out, "PrismLauncher.app")
-            else:
-                raise ValueError("Unknown quick download")
-            if not bundle_ok(source):
-                raise RuntimeError("Publisher download did not contain the expected application")
-            if self.cancelled:
-                self.send("done", "Cancelled.")
-                return
-            self._install_all([{"name": os.path.basename(source), "path": source,
-                "sig": signature(source), "notarised": notarised(source)}])
-        except Exception as exc:
-            self.post("%s: %s" % (name, exc), "err")
-            self.send("done", "Cancelled." if self.cancelled else "Download failed.")
-        finally:
-            if mount:
-                detach(mount)
-            shutil.rmtree(work, ignore_errors=True)
 
     def first_show(self):
         try:
@@ -586,9 +395,8 @@ class Installer(tk.Tk):
 
     def toggle(self, busy):
         state = "disabled" if busy else "normal"
-        for w in (self.b_browse, self.b_inspect, self.b_roblox, *self.quick_buttons):
+        for w in (self.b_browse, self.b_inspect, self.b_roblox):
             w.configure(state=state)
-        self.theme_menu.configure(state=state)
         self.b_cancel.configure(state="normal" if busy else "disabled")
         if busy:
             self.b_install.configure(state="disabled")
@@ -681,7 +489,7 @@ class Installer(tk.Tk):
         for rec in records:
             row = tk.Frame(self.listbox, bg=p["panel"])
             row.pack(fill="x", pady=10, padx=16)
-            rec["var"] = tk.BooleanVar(value=rec.get("selected", True))
+            rec["var"] = tk.BooleanVar(value=True)
             tk.Checkbutton(row, variable=rec["var"], bg=p["panel"], fg=p["text"],
                            selectcolor=p["panel"], activebackground=p["panel"],
                            highlightthickness=0, bd=0,
@@ -886,11 +694,7 @@ if __name__ == "__main__":
     if "--smoke-test" in sys.argv:
         app.update_idletasks()
         app.update()
-        for theme in ("Ocean", "Purple", "Forest", "Light", "System"):
-            app.change_theme(theme)
-            app.update_idletasks()
-            app.update()
         app.destroy()
-        print("GUI smoke test passed")
+        print("Classic GUI smoke test passed")
     else:
         app.mainloop()

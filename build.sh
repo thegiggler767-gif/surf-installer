@@ -28,22 +28,8 @@ APP="$PWD/dist/Surf Installer.app"
 STAGE="$(mktemp -d "${TMPDIR:-/tmp}/surf-dmg.XXXXXX")"
 trap 'rm -rf -- "$STAGE"' EXIT
 /usr/bin/ditto "$APP" "$STAGE/Surf Installer.app"
-# Resolve the recipient's home at runtime instead of embedding the builder's path.
-cat > "$STAGE/Install.command" <<'INSTALL'
-#!/bin/bash
-set -euo pipefail
-cd -- "$(dirname -- "$0")"
+ln -s "$HOME/Applications" "$STAGE/Applications"
 mkdir -p "$HOME/Applications"
-TARGET="$HOME/Applications/Surf Installer.app"
-if [[ -e "$TARGET" ]]; then
-  echo 'Surf Installer already exists in your Applications folder. Move it aside before installing this version.'
-  exit 1
-fi
-/usr/bin/ditto 'Surf Installer.app' "$TARGET"
-/usr/bin/open -R "$TARGET"
-INSTALL
-chmod +x "$STAGE/Install.command"
-printf '%s\n' 'Double-click Install.command to copy Surf Installer into your personal Applications folder. Or drag the app into a folder you choose.' > "$STAGE/INSTALL.txt"
 DMG="$PWD/dist/Surf-Installer.dmg"
 # Build under a temporary output name; preserve the previous DMG on failure.
 NEXT="$PWD/dist/Surf-Installer-next.dmg"

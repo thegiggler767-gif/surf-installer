@@ -57,7 +57,3 @@ system fonts or guarantee a fix for every blank-window issue.
 Ad-hoc signing is not Apple notarization and does not guarantee Gatekeeper
 acceptance. Use macOS Privacy & Security approval for trusted builds.
 The installer cannot override organisation management or app restrictions.
-
-VERSION 2 UPDATE
-See README.md for the new theme selector, clearer buttons, Discord and Prism
-quick downloads, Netflix browser shortcut and public GitHub publishing command.
