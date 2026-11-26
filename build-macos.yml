@@ -1,0 +1,74 @@
+name: Build and release Mac DMGs
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15-intel
+            arch: Intel
+          - runner: macos-15
+            arch: Apple-Silicon
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install official Python with Tk
+        run: |
+          curl --fail --location --retry 3 --output /tmp/python.pkg https://www.python.org/ftp/python/3.11.9/python-3.11.9-macos11.pkg
+          pkgutil --check-signature /tmp/python.pkg
+          sudo installer -pkg /tmp/python.pkg -target /
+          echo 'SURF_PYTHON=/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11' >> "$GITHUB_ENV"
+      - name: Check workers and every colour theme
+        run: |
+          "$SURF_PYTHON" -m unittest discover -s . -v
+          "$SURF_PYTHON" surf_installer.py --smoke-test
+      - name: Build app and DMG
+        run: bash build.sh
+      - name: Check bundled GUI and name the DMG
+        run: |
+          'dist/Surf Installer.app/Contents/MacOS/Surf Installer' --smoke-test
+          mv dist/Surf-Installer.dmg 'dist/Surf-Installer-${{ matrix.arch }}.dmg'
+          shasum -a 256 'dist/Surf-Installer-${{ matrix.arch }}.dmg' > 'dist/Surf-Installer-${{ matrix.arch }}.dmg.sha256'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Surf-Installer-${{ matrix.arch }}
+          path: |
+            dist/*.dmg
+            dist/*.sha256
+          if-no-files-found: error
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Surf-Installer-*
+          path: release-files
+          merge-multiple: true
+      - name: Publish downloadable DMGs in Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            TAG="v2.0.0-build.${GITHUB_RUN_NUMBER}"
+          fi
+          cat > /tmp/release-notes.md <<'NOTES'
+          Surf Installer with readable buttons, saved colour themes, Roblox, Discord and Prism Launcher quick downloads, and a Netflix browser shortcut.
+
+          Choose Intel for an Intel Mac, or Apple-Silicon for an M-series Mac. Built with Python 3.11 for macOS 11 or newer. Each DMG contains Surf Installer.app and an Install.command helper for your personal Applications folder.
+
+          Ad-hoc signed. Not Apple notarized. macOS may require approval in Privacy & Security. Source and bundled GUI theme smoke tests run before release; real downloads and third-party app installation still need user testing.
+          NOTES
+          gh release create "$TAG" release-files/* --target "$GITHUB_SHA" --title "Surf Installer 2.0 (${TAG})" --notes-file /tmp/release-notes.md
