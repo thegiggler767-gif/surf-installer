@@ -24,7 +24,7 @@ jobs:
           pkgutil --check-signature /tmp/python.pkg
           sudo installer -pkg /tmp/python.pkg -target /
           echo 'SURF_PYTHON=/Library/Frameworks/Python.framework/Versions/3.11/bin/python3.11' >> "$GITHUB_ENV"
-      - name: Check workers and every colour theme
+      - name: Check worker and classic interface
         run: |
           "$SURF_PYTHON" -m unittest discover -s . -v
           "$SURF_PYTHON" surf_installer.py --smoke-test
@@ -62,13 +62,13 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             TAG="$GITHUB_REF_NAME"
           else
-            TAG="v2.0.0-build.${GITHUB_RUN_NUMBER}"
+            TAG="v1.0.0-restored.${GITHUB_RUN_NUMBER}"
           fi
           cat > /tmp/release-notes.md <<'NOTES'
-          Surf Installer with readable buttons, saved colour themes, Roblox, Discord and Prism Launcher quick downloads, and a Netflix browser shortcut.
+          Restored the earlier Surf Installer interface and behaviour from the first supplied package, before the colour-theme and extra quick-download update.
 
-          Choose Intel for an Intel Mac, or Apple-Silicon for an M-series Mac. Built with Python 3.11 for macOS 11 or newer. Each DMG contains Surf Installer.app and an Install.command helper for your personal Applications folder.
+          Choose Intel for an Intel Mac, or Apple-Silicon for an M-series Mac. Built with Python 3.11 for macOS 11 or newer. Each DMG contains Surf Installer.app. Copy the app into your own ~/Applications folder.
 
-          Ad-hoc signed. Not Apple notarized. macOS may require approval in Privacy & Security. Source and bundled GUI theme smoke tests run before release; real downloads and third-party app installation still need user testing.
+          Ad-hoc signed. Not Apple notarized. macOS may require approval in Privacy & Security. Source and bundled classic GUI smoke tests run before release; real downloads and third-party app installation still need user testing.
           NOTES
-          gh release create "$TAG" release-files/* --target "$GITHUB_SHA" --title "Surf Installer 2.0 (${TAG})" --notes-file /tmp/release-notes.md
+          gh release create "$TAG" release-files/* --target "$GITHUB_SHA" --title "Surf Installer Classic (${TAG})" --notes-file /tmp/release-notes.md
